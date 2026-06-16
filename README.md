@@ -1,33 +1,100 @@
-[![progress-banner](https://backend.codecrafters.io/progress/redis/816a2eb8-c0b1-4f0c-8d6c-c337aaa5034d)](https://app.codecrafters.io/users/codecrafters-bot?r=2qF)
+# 🛠️ CodeCrafters Redis (C++23)
 
-This is a starting point for C++ solutions to the
-["Build Your Own Redis" Challenge](https://codecrafters.io/challenges/redis).
+A high-performance, multi-threaded Redis implementation built in modern C++. This project is a modular, scalable clone of the Redis server, capable of handling complex data structures, replication, and transactions.
 
-In this challenge, you'll build a toy Redis clone that's capable of handling
-basic commands like `PING`, `SET` and `GET`. Along the way we'll learn about
-event loops, the Redis protocol and more.
+[![Build Status](https://img.shields.io/badge/Build-Success-success?style=for-the-badge)](https://app.codecrafters.io/users/rasesh)
+[![Language](https://img.shields.io/badge/C%2B%2B-23-blue?style=for-the-badge&logo=c%2B%2B)](https://en.cppreference.com/w/cpp/23)
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
+---
 
-# Passing the first stage
+## 🚀 Features
 
-The entry point for your Redis implementation is in `src/main.cpp`. Study and
-uncomment the relevant code, and push your changes to pass the first stage:
+- **⚡ Core RESP Engine**: Full support for the Redis Serialization Protocol (RESP), including simple strings, bulk strings, integers, arrays, and errors.
+- **📦 Data Structures**: 
+    - **Strings**: Expiration support (`EX`, `PX`), `INCR`, `GET`, `SET`.
+    - **Lists**: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`.
+    - **Streams**: `XADD` (auto-ID generation), `XRANGE`, `XREAD`.
+- **🧵 Concurrency**: Multi-threaded client handling with fine-grained locking and thread-safe singleton storage.
+- **🔄 Replication**: Master-Replica synchronization with `PSYNC`, `FULLRESYNC`, propagation and offset tracking.
+- **🛒 Transactions**: Command queuing with `MULTI`, `EXEC`, and `DISCARD` support.
+- **🛑 Blocking Operations**: `BLPOP` and blocking `XREAD` with timeout support.
+- **⚙️ Persistence Config**: Command-line support for `--dir` and `--dbfilename` with `CONFIG GET` retrieval.
 
-```sh
-git commit -am "pass 1st stage" # any msg
-git push origin master
+---
+
+## 📂 Project Structure
+
+The project follows a systematic, modular architecture designed for minimal compile-time dependencies and high maintainability:
+
+```text
+src/
+├── core/                  # 🔥 Core state and data structures
+│   ├── database.hpp       # Global thread-safe singleton database
+│   └── transaction.hpp    # Client transaction state machine
+├── commands/              # 🏗️ Command implementations
+│   ├── handler.cpp/hpp    # Command registry and dispatcher
+│   ├── generic.cpp        # PING, ECHO, INFO, TYPE, CONFIG
+│   ├── string.cpp         # SET, GET, INCR
+│   ├── list.cpp           # LPUSH, RPUSH, LPOP, etc.
+│   ├── stream.cpp         # XADD, XRANGE, XREAD
+│   └── replication.cpp    # WAIT, PSYNC, REPLCONF
+├── replication/           # 🧬 Master-Replica logic
+│   ├── master.hpp         # Master propagation and state
+│   └── replica.hpp        # Replica handshake and sync loop
+├── protocol/              # 💬 RESP Protocol
+│   ├── resp_parser.hpp    # RESP command decoding
+│   └── resp_builder.hpp   # RESP response encoding
+├── common/                # 🛠️ Shared Utilities
+│   ├── config.hpp         # Global server configuration
+│   └── utils.hpp          # String and Network helpers
+└── main.cpp               # 🏁 Entry point & Server initialization
 ```
 
-That's all!
+---
 
-# Stage 2 & beyond
+## 🛠️ Usage
 
-Note: This section is for stages 2 and beyond.
+### Prerequisites
+- **CMake** (3.13+)
+- **vcpkg** for dependency management (asio)
+- **C++23** compatible compiler (e.g., GCC 14+, Clang 18+, MSVC 19.34+)
 
-1. Ensure you have `cmake` installed locally
-1. Run `./your_program.sh` to run your Redis server, which is implemented in
-   `src/main.cpp`.
-1. Commit your changes and run `git push origin master` to submit your solution
-   to CodeCrafters. Test output will be streamed to your terminal.
+### Build and Run
+The project uses `cmake` for building. You can use the provided script for a quick start:
+
+```bash
+# To run the server on default port (6379)
+./your_program.sh
+
+# To start a replica connected to a master
+./your_program.sh --port 6380 --replicaof "127.0.0.1 6379"
+
+# To specify persistence settings
+./your_program.sh --dir /tmp/redis-data --dbfilename dump.rdb
+```
+
+### Developing Locally
+To compile manually without the script:
+```bash
+cmake -B build -S .
+cmake --build ./build
+./build/redis
+```
+
+---
+
+## 🧪 Testing
+
+The implementation is verified against the [CodeCrafters Redis suite](https://codecrafters.io/challenges/redis).
+
+```bash
+codecrafters test
+```
+
+---
+
+## 🤝 Contributing
+
+This is a personal learning project exploring systems programming, network protocols, and multi-threaded synchronization. Feel free to explore the architecture!
+
+> **Design Note**: The project aims for a balance between modern C++ paradigms (clean abstractions) and low-level efficiency (direct socket manipulation).

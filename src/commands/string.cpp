@@ -1,0 +1,69 @@
+#include "handler.hpp"
+#include "../protocol/resp_builder.hpp"
+#include "../core/database.hpp"
+#include <chrono>
+
+namespace Commands {
+
+std::string handle_set(int client_fd, const std::vector<std::string> &args) {
+    if (args.size() < 3) return RESPBuilder::error("ERR wrong number of arguments for 'set' command");
+    
+    std::lock_guard lock(g_db.variables_mutex);
+    g_db.variables[args[1]].second = args[2];
+    
+    if (args.size() == 3) {
+        g_db.variables[args[1]].first = std::chrono::system_clock::time_point::max();
+    } else {
+        if (args[3] == "EX") {
+            g_db.variables[args[1]].first = Clock::now() + std::chrono::seconds(std::stoi(args[4]));
+        } else if (args[3] == "PX") {
+            g_db.variables[args[1]].first = Clock::now() + std::chrono::milliseconds(std::stoi(args[4]));
+        }
+    }
+    return RESPBuilder::simple_string("OK");
+}
+
+std::string handle_get(int client_fd, const std::vector<std::string> &args) {
+    if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'get' command");
+    
+    {
+        std::shared_lock lock(g_db.variables_mutex);
+        auto it = g_db.variables.find(args[1]);
+        if (it == g_db.variables.end()) return RESPBuilder::null_bulk_string();
+        if (Clock::now() < it->second.first) return RESPBuilder::bulk_string(it->second.second);
+    }
+    
+    std::lock_guard lock(g_db.variables_mutex);
+    if (g_db.variables.find(args[1]) != g_db.variables.end() && Clock::now() >= g_db.variables[args[1]].first) {
+        g_db.variables.erase(args[1]);
+    }
+    return RESPBuilder::null_bulk_string();
+}
+
+std::string handle_incr(int client_fd, const std::vector<std::string> &args) {
+    if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'incr' command");
+    std::string key = args[1];
+    std::lock_guard lock(g_db.variables_mutex);
+    
+    if (g_db.variables.find(key) == g_db.variables.end()) {
+        g_db.variables[key] = {std::chrono::system_clock::time_point::max(), "1"};
+        return RESPBuilder::integer(1);
+    }
+    
+    try {
+        int val = std::stoi(g_db.variables[key].second);
+        val++;
+        g_db.variables[key].second = std::to_string(val);
+        return RESPBuilder::integer(val);
+    } catch (...) {
+        return RESPBuilder::error("ERR value is not an integer or out of range");
+    }
+}
+
+void registerString() {
+    g_registry.registerHandler("set", handle_set, true);
+    g_registry.registerHandler("get", handle_get);
+    g_registry.registerHandler("incr", handle_incr, true);
+}
+
+}
