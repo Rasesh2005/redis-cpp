@@ -22,6 +22,7 @@ A high-performance, multi-threaded Redis implementation built in modern C++. Thi
 - **🛑 Blocking Operations**: `BLPOP` and blocking `XREAD` with timeout support.
 - **⚙️ Persistence Config**: Command-line support for `--dir` and `--dbfilename` with `CONFIG GET` retrieval.
 - **📢 Pub/Sub**: Real-time messaging with `SUBSCRIBE`, `UNSUBSCRIBE`, and `PUBLISH`. Supports "Subscribed Mode" context for client safety.
+- **🔒 Security**: Built-in authentication via `AUTH` and access control using `ACL WHOAMI`, `ACL GETUSER`, and `ACL SETUSER`.
 
 ---
 

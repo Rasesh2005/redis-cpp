@@ -43,7 +43,7 @@ namespace Network
         {
             std::lock_guard lock(g_transactions.txns_mutex);
             auto &txn = g_transactions.client_txns[client_fd];
-            if (txn.multi_on && cmd != "exec" && cmd != "discard")
+            if (txn.multi_on && cmd != "exec" && cmd != "discard" && cmd != "watch" && cmd != "unwatch" && cmd != "multi")
             {
                 txn.queued_cmd.push_back(args);
                 send_response(client_fd, RESPBuilder::simple_string("QUEUED"));
@@ -72,6 +72,12 @@ namespace Network
         auto it = Commands::g_registry.handlers.find(cmd);
         if (it != Commands::g_registry.handlers.end())
         {
+            if (g_config.role == REPLICA && Commands::g_registry.write_commands.count(cmd))
+            {
+                send_response(client_fd, RESPBuilder::error("READONLY You can't write against a read only replica."));
+                return;
+            }
+
             std::string response = it->second(client_fd, args);
             if (!response.empty())
                 send_response(client_fd, response);

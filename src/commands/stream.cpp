@@ -2,6 +2,7 @@
 #include "../core/database.hpp"
 #include "../protocol/resp_builder.hpp"
 #include "handler.hpp"
+#include "../core/transaction.hpp"
 #include <climits>
 
 namespace Commands
@@ -69,6 +70,9 @@ namespace Commands
 		for (int i = 3; i < args.size(); i += 2)
 			st.data.push_back({args[i], args[i + 1]});
 		g_db.streams[key].push_back(st);
+		
+		g_transactions.mark_dirty(key);
+		
 		g_db.streams_cv.notify_all();
 
 		return RESPBuilder::bulk_string(id);

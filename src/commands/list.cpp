@@ -2,6 +2,7 @@
 #include "../protocol/resp_builder.hpp"
 #include "../core/database.hpp"
 #include "../common/utils.hpp"
+#include "../core/transaction.hpp"
 #include <algorithm>
 
 namespace Commands {
@@ -15,6 +16,8 @@ std::string handle_rpush(int client_fd, const std::vector<std::string> &args) {
     for (size_t i = 2; i < args.size(); i++) {
         q.push_back(args[i]);
     }
+    
+    g_transactions.mark_dirty(key);
 
     int list_length = q.size();
     while (g_db.blocks[key].size() && q.size()) {
@@ -42,6 +45,8 @@ std::string handle_lpush(int client_fd, const std::vector<std::string> &args) {
     for (size_t i = 2; i < args.size(); i++) {
         q.push_front(args[i]);
     }
+    
+    g_transactions.mark_dirty(key);
 
     int list_length = q.size();
     while (g_db.blocks[key].size() && q.size()) {
@@ -95,6 +100,8 @@ std::string handle_lpop(int client_fd, const std::vector<std::string> &args) {
     std::deque<std::string> &q = g_db.lists[key];
 
     if (q.empty()) return RESPBuilder::null_bulk_string();
+
+    g_transactions.mark_dirty(key);
 
     if (args.size() == 2) {
         std::string result = RESPBuilder::bulk_string(q.front());

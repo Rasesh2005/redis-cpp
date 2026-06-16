@@ -1,6 +1,7 @@
 #include "handler.hpp"
 #include "../protocol/resp_builder.hpp"
 #include "../core/database.hpp"
+#include "../core/transaction.hpp"
 #include <mutex>
 #include <string>
 #include <iomanip>
@@ -40,6 +41,12 @@ std::string handle_zadd(int client_fd, const std::vector<std::string> &args) {
             added++;
         }
     }
+
+    if (added > 0 || args.size() > 4) { // Only mark dirty if something might have changed
+        g_transactions.mark_dirty(key);
+    }
+    // Alternatively, just mark dirty always
+    g_transactions.mark_dirty(key);
 
     return RESPBuilder::integer(added);
 }
@@ -148,6 +155,9 @@ std::string handle_zrem(int client_fd, const std::vector<std::string> &args) {
             }
         }
     }
+    
+    if (removed > 0) g_transactions.mark_dirty(key);
+    
     return RESPBuilder::integer(removed);
 }
 

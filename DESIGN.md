@@ -77,6 +77,10 @@ Instead of a single "Big Lock" for the entire database, we use **dedicated share
 *   **Logic**: Used `std::condition_variable_any` with `shared_mutex` to allow threads to wait without holding a global lock.
 *   **Reasoning**: This allows the server to scale to many blocked clients without blocking the main event loops or execution threads.
 
+### **Security & Authentication (`AUTH`, `ACL`)**
+*   **Logic**: Enforces connection-level authentication states asynchronously to avoid overhead on standard commands. Uses `crypto::sha256` for credential emulation when reporting via `ACL GETUSER`.
+*   **Reasoning**: Mimicking modern Redis ACLs fulfills requirements for strict Redis clients expecting role-based boundaries globally or per-connection.
+
 ---
 
 ## 5. Protocol (RESP)
