@@ -11,9 +11,11 @@ void registerReplication();
 void registerPubSub();
 void registerZSet();
 void registerGeo();
+void registerAuth();
 
 void initAll() {
     registerGeneric();
+    registerAuth();
     registerString();
     registerList();
     registerStream();

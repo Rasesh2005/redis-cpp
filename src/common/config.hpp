@@ -17,6 +17,9 @@ struct Config {
     // Storage configuration
     std::string dir;
     std::string db_filename;
+
+    // Authentication
+    std::string requirepass;
 };
 
 inline Config g_config;

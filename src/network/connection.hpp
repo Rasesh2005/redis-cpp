@@ -16,12 +16,28 @@
 
 namespace Network
 {
+    inline std::unordered_map<int, bool> g_authenticated;
+    inline std::shared_mutex g_auth_mutex;
 
     inline void execute(int client_fd, std::vector<std::string> &args)
     {
         if (args.empty())
             return;
         std::string cmd = to_lowercase(args[0]);
+
+        // Authentication enforcement
+        if (!g_config.requirepass.empty()) {
+            bool auth = false;
+            {
+                std::shared_lock lock(g_auth_mutex);
+                auto it = g_authenticated.find(client_fd);
+                if (it != g_authenticated.end()) auth = it->second;
+            }
+            if (!auth && cmd != "auth") {
+                send_response(client_fd, RESPBuilder::error("NOAUTH Authentication required."));
+                return;
+            }
+        }
 
         // Transaction handling
         {
@@ -73,6 +89,12 @@ namespace Network
     inline void handle_client(int client_fd)
     {
         std::cout << "Client " << client_fd << " connected\n";
+
+        if (g_config.requirepass.empty()) {
+            std::unique_lock lock(g_auth_mutex);
+            g_authenticated[client_fd] = true;
+        }
+
         char temp[1024];
 
         while (true)
@@ -99,6 +121,10 @@ namespace Network
                 }
                 g_db.client_subscriptions.erase(client_fd);
             }
+        }
+        {
+            std::unique_lock lock(g_auth_mutex);
+            g_authenticated.erase(client_fd);
         }
 
         Replication::remove_replica(client_fd);

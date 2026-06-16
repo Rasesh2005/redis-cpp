@@ -41,6 +41,10 @@ int main(int argc, char **argv)
 		{
 			g_config.db_filename = argv[++i];
 		}
+		else if (arg == "--requirepass" && i + 1 < argc)
+		{
+			g_config.requirepass = argv[++i];
+		}
 	}
 
 	Storage::load_rdb(g_config.dir, g_config.db_filename);
