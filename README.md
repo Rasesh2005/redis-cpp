@@ -19,6 +19,7 @@ A high-performance, multi-threaded Redis implementation built in modern C++. Thi
 - **🛒 Transactions**: Command queuing with `MULTI`, `EXEC`, and `DISCARD` support.
 - **🛑 Blocking Operations**: `BLPOP` and blocking `XREAD` with timeout support.
 - **⚙️ Persistence Config**: Command-line support for `--dir` and `--dbfilename` with `CONFIG GET` retrieval.
+- **📢 Pub/Sub**: Real-time messaging with `SUBSCRIBE`, `UNSUBSCRIBE`, and `PUBLISH`. Supports "Subscribed Mode" context for client safety.
 
 ---
 
@@ -30,14 +31,16 @@ The project follows a systematic, modular architecture designed for minimal comp
 src/
 ├── core/                  # 🔥 Core state and data structures
 │   ├── database.hpp       # Global thread-safe singleton database
-│   └── transaction.hpp    # Client transaction state machine
+│   ├── transaction.hpp    # Client transaction state machine
+│   └── rdb.cpp/hpp        # RDB Snapshot parsing and writing
 ├── commands/              # 🏗️ Command implementations
 │   ├── handler.cpp/hpp    # Command registry and dispatcher
 │   ├── generic.cpp        # PING, ECHO, INFO, TYPE, CONFIG
 │   ├── string.cpp         # SET, GET, INCR
 │   ├── list.cpp           # LPUSH, RPUSH, LPOP, etc.
 │   ├── stream.cpp         # XADD, XRANGE, XREAD
-│   └── replication.cpp    # WAIT, PSYNC, REPLCONF
+│   ├── replication.cpp    # WAIT, PSYNC, REPLCONF
+│   ├── pubsub.cpp         # SUBSCRIBE, PUBLISH, UNSUBSCRIBE
 ├── replication/           # 🧬 Master-Replica logic
 │   ├── master.hpp         # Master propagation and state
 │   └── replica.hpp        # Replica handshake and sync loop

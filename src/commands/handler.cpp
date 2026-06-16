@@ -8,6 +8,7 @@ void registerList();
 void registerStream();
 void registerTransaction();
 void registerReplication();
+void registerPubSub();
 
 void initAll() {
     registerGeneric();
@@ -16,6 +17,7 @@ void initAll() {
     registerStream();
     registerTransaction();
     registerReplication();
+    registerPubSub();
 }
 
 }

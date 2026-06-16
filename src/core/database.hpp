@@ -12,7 +12,7 @@
 #include <map>
 
 using Clock = std::chrono::system_clock;
-
+ 
 struct Stream {
     std::string id;
     std::vector<std::pair<std::string, std::string>> data;
@@ -21,7 +21,7 @@ struct Stream {
 struct BlockedXRead {
     int client_fd;
     Clock::time_point expiry;
-    std::string expected_id;
+    std::string expected_id; 
 };
 
 class Database {
@@ -45,6 +45,11 @@ public:
 
     std::unordered_map<std::string, std::queue<BlockedXRead>> blocked_xread;
     std::mutex blocked_xread_mutex;
+
+    // Pub/Sub 
+    std::unordered_map<std::string, std::set<int>> channels;
+    std::unordered_map<int, std::set<std::string>> client_subscriptions;
+    std::shared_mutex pubsub_mutex;
 
     // Singleton instance access
     static Database& getInstance() {

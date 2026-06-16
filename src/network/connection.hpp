@@ -10,6 +10,9 @@
 #include "../commands/handler.hpp"
 #include "../core/transaction.hpp"
 #include "../replication/master.hpp"
+#include <mutex>
+#include <shared_mutex>
+#include "../core/database.hpp"
 
 namespace Network
 {
@@ -29,6 +32,24 @@ namespace Network
                 txn.queued_cmd.push_back(args);
                 send_response(client_fd, RESPBuilder::simple_string("QUEUED"));
                 return;
+            }
+        }
+
+        // Pub/Sub context check
+        {
+            std::shared_lock lock(g_db.pubsub_mutex);
+            auto it = g_db.client_subscriptions.find(client_fd);
+            if (it != g_db.client_subscriptions.end() && !it->second.empty()) {
+                // Client is in subscribed mode
+                if (cmd != "subscribe" && cmd != "unsubscribe" && cmd != "psubscribe" && cmd != "punsubscribe" && cmd != "ping" && cmd != "quit") {
+                    send_response(client_fd, RESPBuilder::error("ERR Can't execute '" + cmd + "': only (P)SUBSCRIBE / (P)UNSUBSCRIBE / PING / QUIT are allowed in this context"));
+                    return;
+                }
+                if (cmd == "ping") {
+                    std::vector<std::string> ping_resp = {"pong", args.size() > 1 ? args[1] : ""};
+                    send_response(client_fd, RESPBuilder::command_array(ping_resp));
+                    return;
+                }
             }
         }
 
@@ -67,6 +88,17 @@ namespace Network
             if (Replication::try_handle_replica_ack(client_fd, args))
                 continue;
             execute(client_fd, args);
+        }
+
+        // Pub/Sub Cleanup
+        {
+            std::unique_lock lock(g_db.pubsub_mutex);
+            if (g_db.client_subscriptions.count(client_fd)) {
+                for (const auto& channel : g_db.client_subscriptions[client_fd]) {
+                    g_db.channels[channel].erase(client_fd);
+                }
+                g_db.client_subscriptions.erase(client_fd);
+            }
         }
 
         Replication::remove_replica(client_fd);
