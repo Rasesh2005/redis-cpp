@@ -7,14 +7,15 @@
 # Learn more: https://codecrafters.io/program-interface
 
 set -e # Exit early if any commands fail
-
+export VCPKG_ROOT="$(pwd)/vcpkg_installed"
+export CXX=/opt/homebrew/bin/g++-15
 # Copied from .codecrafters/compile.sh
 #
 # - Edit this to change how your program compiles locally
 # - Edit .codecrafters/compile.sh to change how your program compiles remotely
 (
   cd "$(dirname "$0")" # Ensure compile steps are run within the repository directory
-  cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake
+  cmake -B build -S . -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_TOOLCHAIN_FILE=${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake
   cmake --build ./build
 )
 
