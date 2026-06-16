@@ -9,6 +9,8 @@ void registerStream();
 void registerTransaction();
 void registerReplication();
 void registerPubSub();
+void registerZSet();
+void registerGeo();
 
 void initAll() {
     registerGeneric();
@@ -18,6 +20,8 @@ void initAll() {
     registerTransaction();
     registerReplication();
     registerPubSub();
+    registerZSet();
+    registerGeo();
 }
 
 }

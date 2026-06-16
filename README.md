@@ -14,6 +14,8 @@ A high-performance, multi-threaded Redis implementation built in modern C++. Thi
     - **Strings**: Expiration support (`EX`, `PX`), `INCR`, `GET`, `SET`.
     - **Lists**: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`.
     - **Streams**: `XADD` (auto-ID generation), `XRANGE`, `XREAD`.
+    - **Sorted Sets**: `ZADD`, `ZRANK`, `ZRANGE`, `ZCARD`, `ZSCORE`, `ZREM` (implemented with a high-performance **Skip List**).
+    - **Geospatial**: `GEOADD`, `GEOPOS`, `GEODIST`, `GEORADIUS` (powered by 52-bit **Geohashing**).
 - **🧵 Concurrency**: Multi-threaded client handling with fine-grained locking and thread-safe singleton storage.
 - **🔄 Replication**: Master-Replica synchronization with `PSYNC`, `FULLRESYNC`, propagation and offset tracking.
 - **🛒 Transactions**: Command queuing with `MULTI`, `EXEC`, and `DISCARD` support.
@@ -32,7 +34,9 @@ src/
 ├── core/                  # 🔥 Core state and data structures
 │   ├── database.hpp       # Global thread-safe singleton database
 │   ├── transaction.hpp    # Client transaction state machine
-│   └── rdb.cpp/hpp        # RDB Snapshot parsing and writing
+│   ├── rdb.cpp/hpp        # RDB Snapshot parsing and writing
+│   ├── skiplist.hpp       # 🚀 Redis-style Skip List with Span
+│   └── geohash.hpp        # 🌍 52-bit Geohash encoding/decoding & Haversine
 ├── commands/              # 🏗️ Command implementations
 │   ├── handler.cpp/hpp    # Command registry and dispatcher
 │   ├── generic.cpp        # PING, ECHO, INFO, TYPE, CONFIG
@@ -41,6 +45,8 @@ src/
 │   ├── stream.cpp         # XADD, XRANGE, XREAD
 │   ├── replication.cpp    # WAIT, PSYNC, REPLCONF
 │   ├── pubsub.cpp         # SUBSCRIBE, PUBLISH, UNSUBSCRIBE
+│   ├── zset.cpp           # ZADD, ZRANK, ZRANGE, etc.
+│   └── geo.cpp            # GEOADD, GEOPOS, GEODIST, GEORADIUS
 ├── replication/           # 🧬 Master-Replica logic
 │   ├── master.hpp         # Master propagation and state
 │   └── replica.hpp        # Replica handshake and sync loop
