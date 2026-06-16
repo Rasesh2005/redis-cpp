@@ -2,7 +2,6 @@
 #include "../protocol/resp_builder.hpp"
 #include "../core/database.hpp"
 #include "../common/utils.hpp"
-#include <mutex>
 #include <set>
 
 namespace Commands {
@@ -10,7 +9,6 @@ namespace Commands {
 std::string handle_subscribe(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'subscribe' command");
 
-    std::unique_lock lock(g_db.pubsub_mutex);
     auto &client_subs = g_db.client_subscriptions[client_fd];
 
     for (size_t i = 1; i < args.size(); ++i) {
@@ -34,7 +32,6 @@ std::string handle_publish(int client_fd, const std::vector<std::string> &args) 
     std::string channel = args[1];
     std::string message = args[2];
 
-    std::shared_lock lock(g_db.pubsub_mutex);
     int count = 0;
 
     auto it = g_db.channels.find(channel);
@@ -52,7 +49,6 @@ std::string handle_publish(int client_fd, const std::vector<std::string> &args) 
 }
 
 std::string handle_unsubscribe(int client_fd, const std::vector<std::string> &args) {
-    std::unique_lock lock(g_db.pubsub_mutex);
     auto &client_subs = g_db.client_subscriptions[client_fd];
 
     if (args.size() == 1) {

@@ -47,12 +47,10 @@ namespace Commands
                 "ERR wrong number of arguments for 'type' command");
         std::string key = args[1];
         {
-            std::shared_lock lock(g_db.variables_mutex);
             if (g_db.variables.find(key) != g_db.variables.end())
                 return RESPBuilder::simple_string("string");
         }
         {
-            std::shared_lock lock(g_db.streams_mutex);
             if (g_db.streams.find(key) != g_db.streams.end())
                 return RESPBuilder::simple_string("stream");
         }
@@ -67,7 +65,6 @@ namespace Commands
         std::string pattern = args[1];
         std::vector<std::string> keys;
         {
-            std::shared_lock lock(g_db.variables_mutex);
             for (auto const &[key, val] : g_db.variables)
             {
                 // For now, only simple '*' pattern is needed for CodeCrafters

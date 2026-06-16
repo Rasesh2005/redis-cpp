@@ -3,6 +3,7 @@
 #include "../core/database.hpp"
 #include "../common/utils.hpp"
 #include "../core/transaction.hpp"
+#include "../network/event_loop.hpp"
 #include <algorithm>
 
 namespace Commands {
@@ -10,8 +11,6 @@ namespace Commands {
 std::string handle_rpush(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 3) return RESPBuilder::error("ERR wrong number of arguments for 'rpush' command");
     std::string key = args[1];
-    std::lock_guard lk_lists(g_db.lists_mutex);
-    std::lock_guard lk_blocks(g_db.blocks_mutex);
     std::deque<std::string> &q = g_db.lists[key];
     for (size_t i = 2; i < args.size(); i++) {
         q.push_back(args[i]);
@@ -32,15 +31,12 @@ std::string handle_rpush(int client_fd, const std::vector<std::string> &args) {
         g_db.blocks[key].pop();
         q.pop_front();
     }
-    g_db.blocks_cv.notify_all();
     return RESPBuilder::integer(list_length);
 }
 
 std::string handle_lpush(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 3) return RESPBuilder::error("ERR wrong number of arguments for 'lpush' command");
     std::string key = args[1];
-    std::lock_guard lk_lists(g_db.lists_mutex);
-    std::lock_guard lk_blocks(g_db.blocks_mutex);
     std::deque<std::string> &q = g_db.lists[key];
     for (size_t i = 2; i < args.size(); i++) {
         q.push_front(args[i]);
@@ -61,14 +57,12 @@ std::string handle_lpush(int client_fd, const std::vector<std::string> &args) {
         g_db.blocks[key].pop();
         q.pop_front();
     }
-    g_db.blocks_cv.notify_all();
     return RESPBuilder::integer(list_length);
 }
 
 std::string handle_lrange(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 4) return RESPBuilder::error("ERR wrong number of arguments for 'lrange' command");
     std::string key = args[1];
-    std::shared_lock lock(g_db.lists_mutex);
     std::deque<std::string> &q = g_db.lists[key];
     int len = q.size();
     int start = std::stoi(args[2]);
@@ -89,14 +83,12 @@ std::string handle_lrange(int client_fd, const std::vector<std::string> &args) {
 std::string handle_llen(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'llen' command");
     std::string key = args[1];
-    std::shared_lock lock(g_db.lists_mutex);
     return RESPBuilder::integer(g_db.lists[key].size());
 }
 
 std::string handle_lpop(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'lpop' command");
     std::string key = args[1];
-    std::lock_guard lock(g_db.lists_mutex);
     std::deque<std::string> &q = g_db.lists[key];
 
     if (q.empty()) return RESPBuilder::null_bulk_string();
@@ -126,23 +118,24 @@ std::string handle_blpop(int client_fd, const std::vector<std::string> &args) {
     std::string key = args[1];
     Clock::time_point exp;
 
-    {
-        std::unique_lock<std::mutex> lock(g_db.blocks_mutex);
-        if (std::stof(args[2]) != 0) {
-            exp = Clock::now() + std::chrono::milliseconds(int(std::stof(args[2]) * 1000));
-        } else {
-            exp = std::chrono::system_clock::time_point::max();
-        }
-        g_db.blocks[key].push({exp, client_fd});
-        g_db.blocked_clients.insert({exp, client_fd});
-
-        g_db.blocks_cv.wait_until(lock, exp, [&] { return !g_db.blocked_clients.contains({exp, client_fd}); });
-
-        if (g_db.blocked_clients.contains({exp, client_fd})) {
-            g_db.blocked_clients.erase({exp, client_fd});
-            return "*-1\r\n";
-        }
+    int timeout_ms = int(std::stof(args[2]) * 1000);
+    if (timeout_ms != 0) {
+        exp = Clock::now() + std::chrono::milliseconds(timeout_ms);
+    } else {
+        exp = std::chrono::system_clock::time_point::max();
     }
+    g_db.blocks[key].push({exp, client_fd});
+    g_db.blocked_clients.insert({exp, client_fd});
+
+    if (timeout_ms != 0) {
+        g_event_loop.add_timer(timeout_ms, [exp, client_fd]() {
+            if (g_db.blocked_clients.contains({exp, client_fd})) {
+                g_db.blocked_clients.erase({exp, client_fd});
+                send_response(client_fd, "*-1\r\n");
+            }
+        });
+    }
+
     return ""; // Response already sent
 }
 

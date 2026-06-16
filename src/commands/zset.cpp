@@ -2,7 +2,6 @@
 #include "../protocol/resp_builder.hpp"
 #include "../core/database.hpp"
 #include "../core/transaction.hpp"
-#include <mutex>
 #include <string>
 #include <iomanip>
 #include <sstream>
@@ -15,7 +14,6 @@ std::string handle_zadd(int client_fd, const std::vector<std::string> &args) {
     }
 
     std::string key = args[1];
-    std::unique_lock lock(g_db.zsets_mutex);
     auto &zs = g_db.zsets[key];
 
     int added = 0;
@@ -55,7 +53,6 @@ std::string handle_zcard(int client_fd, const std::vector<std::string> &args) {
     if (args.size() != 2) return RESPBuilder::error("ERR wrong number of arguments for 'zcard' command");
 
     std::string key = args[1];
-    std::shared_lock lock(g_db.zsets_mutex);
     if (!g_db.zsets.count(key)) return RESPBuilder::integer(0);
 
     return RESPBuilder::integer(g_db.zsets[key].zsl->length);
@@ -66,7 +63,6 @@ std::string handle_zscore(int client_fd, const std::vector<std::string> &args) {
 
     std::string key = args[1];
     std::string member = args[2];
-    std::shared_lock lock(g_db.zsets_mutex);
     if (!g_db.zsets.count(key)) return RESPBuilder::null_bulk_string();
 
     auto &zs = g_db.zsets[key];
@@ -83,7 +79,6 @@ std::string handle_zrank(int client_fd, const std::vector<std::string> &args) {
 
     std::string key = args[1];
     std::string member = args[2];
-    std::shared_lock lock(g_db.zsets_mutex);
     if (!g_db.zsets.count(key)) return RESPBuilder::null_bulk_string();
 
     auto &zs = g_db.zsets[key];
@@ -107,7 +102,6 @@ std::string handle_zrange(int client_fd, const std::vector<std::string> &args) {
         return RESPBuilder::error("ERR value is not an integer or out of range");
     }
 
-    std::shared_lock lock(g_db.zsets_mutex);
     if (!g_db.zsets.count(key)) return "*0\r\n";
 
     auto &zs = g_db.zsets[key];
@@ -140,7 +134,6 @@ std::string handle_zrem(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 3) return RESPBuilder::error("ERR wrong number of arguments for 'zrem' command");
 
     std::string key = args[1];
-    std::unique_lock lock(g_db.zsets_mutex);
     if (!g_db.zsets.count(key)) return RESPBuilder::integer(0);
 
     auto &zs = g_db.zsets[key];

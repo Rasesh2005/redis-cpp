@@ -3,6 +3,7 @@
 #include "../protocol/resp_builder.hpp"
 #include "handler.hpp"
 #include "../core/transaction.hpp"
+#include "../network/event_loop.hpp"
 #include <climits>
 
 namespace Commands
@@ -15,7 +16,6 @@ namespace Commands
 				"ERR wrong number of arguments for 'xadd' command");
 		std::string key = args[1];
 		std::string id = args[2];
-		std::lock_guard lock(g_db.streams_mutex);
 
 		if (id == "*")
 		{
@@ -72,8 +72,24 @@ namespace Commands
 		g_db.streams[key].push_back(st);
 		
 		g_transactions.mark_dirty(key);
-		
-		g_db.streams_cv.notify_all();
+
+		// Check blocked xread clients
+		if (g_db.blocked_xread.count(key)) {
+			int size = g_db.blocked_xread[key].size();
+			for (int i = 0; i < size; ++i) {
+				auto b = g_db.blocked_xread[key].front();
+				g_db.blocked_xread[key].pop();
+				if (Clock::now() >= b.expiry) continue;
+				if (id > b.expected_id) {
+					// Build and send response
+					std::string res = "*1\r\n*2\r\n" + RESPBuilder::bulk_string(key) + "*1\r\n*2\r\n" + RESPBuilder::bulk_string(id) + "*" + std::to_string(st.data.size() * 2) + "\r\n";
+					for (const auto &kv : st.data) res += RESPBuilder::bulk_string(kv.first) + RESPBuilder::bulk_string(kv.second);
+					send_response(b.client_fd, res);
+				} else {
+					g_db.blocked_xread[key].push(b);
+				}
+			}
+		}
 
 		return RESPBuilder::bulk_string(id);
 	}
@@ -83,7 +99,6 @@ namespace Commands
 		if (args.size() < 4)
 			return RESPBuilder::error(
 				"ERR wrong number of arguments for 'xrange' command");
-		std::shared_lock lock(g_db.streams_mutex);
 		std::string key = args[1];
 		std::string start_id = args[2];
 		std::string end_id = args[3];
@@ -160,7 +175,6 @@ namespace Commands
 		}
 
 		{
-			std::shared_lock lock(g_db.streams_mutex);
 			for (int i = 0; i < num_streams; i++)
 			{
 				if (ids[i] == "$" && g_db.streams.count(keys[i]) &&
@@ -173,7 +187,6 @@ namespace Commands
 
 		auto get_results = [&]()
 		{
-			std::shared_lock lock(g_db.streams_mutex);
 			std::vector<std::pair<std::string, std::vector<Stream>>> res;
 			for (int i = 0; i < num_streams; i++)
 			{
@@ -221,21 +234,32 @@ namespace Commands
 		Clock::time_point expiry =
 			(timeout == 0) ? Clock::time_point::max()
 						   : Clock::now() + std::chrono::milliseconds(timeout);
-		{
-			std::lock_guard lock(g_db.blocked_xread_mutex);
-			for (int i = 0; i < num_streams; i++)
-				g_db.blocked_xread[keys[i]].push({client_fd, expiry, ids[i]});
+
+		for (int i = 0; i < num_streams; i++)
+			g_db.blocked_xread[keys[i]].push({client_fd, expiry, ids[i]});
+
+		if (timeout != 0) {
+			g_event_loop.add_timer(timeout, [client_fd, keys, num_streams]() {
+				bool still_blocked = false;
+				for (int i = 0; i < num_streams; i++) {
+					int size = g_db.blocked_xread[keys[i]].size();
+					for (int j = 0; j < size; ++j) {
+						auto b = g_db.blocked_xread[keys[i]].front();
+						g_db.blocked_xread[keys[i]].pop();
+						if (b.client_fd == client_fd) {
+							still_blocked = true;
+						} else {
+							g_db.blocked_xread[keys[i]].push(b);
+						}
+					}
+				}
+				if (still_blocked) {
+					send_response(client_fd, "*-1\r\n");
+				}
+			});
 		}
 
-		{
-			std::shared_lock lock(g_db.streams_mutex);
-			g_db.streams_cv.wait_until(lock, expiry, [&]
-									   { return !get_results().empty() || Clock::now() >= expiry; });
-		}
-
-		results = get_results();
-		// Cleanup blocked queue (simplified)
-		return results.empty() ? "*-1\r\n" : build_response(results);
+		return "";
 	}
 
 	void registerStream()

@@ -15,6 +15,15 @@
 
 namespace Replication
 {
+    enum class ReplicaState {
+        CONNECTING,
+        WAIT_PONG,
+        WAIT_REPLCONF_1,
+        WAIT_REPLCONF_2,
+        WAIT_PSYNC,
+        CONNECTED
+    };
+    inline ReplicaState g_replica_state = ReplicaState::CONNECTING;
 
     void execute_replica(const std::vector<std::string> &args);
 
@@ -136,7 +145,59 @@ namespace Replication
         return sock;
     }
 
-    inline void handshake(const std::string &master_host, int master_port, int local_port)
+    inline size_t g_replica_offset = 0;
+
+    inline void handle_master_read(int sock)
+    {
+        try {
+            if (g_replica_state == ReplicaState::WAIT_PONG) {
+                recv_line(sock);
+                send_all(sock, RESPBuilder::command_array({"REPLCONF", "listening-port", std::to_string(g_config.port)}));
+                g_replica_state = ReplicaState::WAIT_REPLCONF_1;
+                return;
+            } else if (g_replica_state == ReplicaState::WAIT_REPLCONF_1) {
+                recv_line(sock);
+                send_all(sock, RESPBuilder::command_array({"REPLCONF", "capa", "psync2"}));
+                g_replica_state = ReplicaState::WAIT_REPLCONF_2;
+                return;
+            } else if (g_replica_state == ReplicaState::WAIT_REPLCONF_2) {
+                recv_line(sock);
+                send_all(sock, RESPBuilder::command_array({"PSYNC", "?", "-1"}));
+                std::cout << "[replica] PSYNC sent\n";
+                g_replica_state = ReplicaState::WAIT_PSYNC;
+                return;
+            } else if (g_replica_state == ReplicaState::WAIT_PSYNC) {
+                recv_line(sock); // FULLRESYNC
+                read_rdb(sock);
+                g_replica_state = ReplicaState::CONNECTED;
+                return;
+            }
+
+            std::vector<std::string> args;
+            size_t cmd_bytes = 0;
+            
+            if (!read_resp_command(sock, args, &cmd_bytes)) {
+                std::cout << "[replica] master connection closed\n";
+                close(sock);
+                return;
+            }
+
+            if (args.size() >= 3 && to_lowercase(args[0]) == "replconf" && to_lowercase(args[1]) == "getack" && args[2] == "*")
+            {
+                send_all(sock, resp_replconf_ack(g_replica_offset));
+            }
+            else
+            {
+                execute_replica(args);
+            }
+            g_replica_offset += cmd_bytes;
+        } catch (const std::exception& e) {
+            std::cerr << "[replica] error reading from master: " << e.what() << "\n";
+            close(sock);
+        }
+    }
+
+    inline int handshake(const std::string &master_host, int master_port, int local_port)
     {
         try
         {
@@ -144,42 +205,14 @@ namespace Replication
             std::cout << "[replica] connected to master\n";
 
             send_all(sock, "*1\r\n$4\r\nPING\r\n");
-            recv_ignore(sock);
+            g_replica_state = ReplicaState::WAIT_PONG;
 
-            send_all(sock, RESPBuilder::command_array({"REPLCONF", "listening-port", std::to_string(local_port)}));
-            recv_ignore(sock);
-
-            send_all(sock, RESPBuilder::command_array({"REPLCONF", "capa", "psync2"}));
-            recv_ignore(sock);
-
-            send_all(sock, RESPBuilder::command_array({"PSYNC", "?", "-1"}));
-            std::cout << "[replica] PSYNC sent\n";
-
-            recv_line(sock); // FULLRESYNC
-            read_rdb(sock);
-
-            std::vector<std::string> args;
-            size_t replica_offset = 0;
-            while (true)
-            {
-                size_t cmd_bytes = 0;
-                if (!read_resp_command(sock, args, &cmd_bytes))
-                    break;
-
-                if (args.size() >= 3 && to_lowercase(args[0]) == "replconf" && to_lowercase(args[1]) == "getack" && args[2] == "*")
-                {
-                    send_all(sock, resp_replconf_ack(replica_offset));
-                }
-                else
-                {
-                    execute_replica(args);
-                }
-                replica_offset += cmd_bytes;
-            }
+            return sock; // Return socket to be added to event loop
         }
         catch (const std::exception &e)
         {
             std::cerr << "[replica] handshake failed: " << e.what() << "\n";
+            return -1;
         }
     }
 

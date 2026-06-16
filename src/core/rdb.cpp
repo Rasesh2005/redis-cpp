@@ -76,8 +76,6 @@ void load_rdb(const std::string& directory, const std::string& filename) {
     char header[9];
     if (!read_exact(f, header, 9)) return;
 
-    std::lock_guard lock(g_db.variables_mutex);
-
     unsigned char byte;
     while (f.read((char*)&byte, 1)) {
         if (byte == 0xFF) break; // EOF

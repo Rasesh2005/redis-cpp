@@ -22,7 +22,6 @@ std::string handle_auth(int client_fd, const std::vector<std::string>& args) {
     }
 
     if (g_config.requirepass.empty() || password == g_config.requirepass) {
-        std::unique_lock lock(Network::g_auth_mutex);
         Network::g_authenticated[client_fd] = true;
         return RESPBuilder::simple_string("OK");
     } else {
@@ -82,7 +81,6 @@ std::string handle_acl(int client_fd, const std::vector<std::string>& args) {
                 std::string rule = args[i];
                 if (rule.starts_with(">")) {
                     g_config.requirepass = rule.substr(1);
-                    std::unique_lock lock(Network::g_auth_mutex);
                     Network::g_authenticated[client_fd] = true;
                 } else if (rule == "nopass") {
                     g_config.requirepass = "";

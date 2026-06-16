@@ -4,14 +4,23 @@
 #include <condition_variable>
 #include <unordered_map>
 
+#include <chrono>
+
+using Clock = std::chrono::system_clock;
+
+struct BlockedWait {
+    int client_fd;
+    int numreplicas;
+    int64_t target_offset;
+    Clock::time_point expiry;
+    uint64_t wait_id;
+};
+
 struct ReplicationState
 {
     std::vector<int> replica_fds;
-    std::mutex replicas_mutex;
-
     std::unordered_map<int, int64_t> replica_offsets;
-    std::mutex replica_offsets_mutex;
-    std::condition_variable replica_offsets_cv;
+    std::vector<BlockedWait> blocked_waits;
 
     static ReplicationState &getInstance()
     {

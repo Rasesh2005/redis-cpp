@@ -16,7 +16,6 @@ public:
 class TransactionManager {
 public:
     std::unordered_map<int, Transaction> client_txns;
-    std::mutex txns_mutex;
 
     static TransactionManager& getInstance() {
         static TransactionManager instance;
@@ -24,7 +23,6 @@ public:
     }
 
     void mark_dirty(const std::string& key) {
-        std::lock_guard lock(txns_mutex);
         for (auto& [fd, txn] : client_txns) {
             if (txn.watched_keys.count(key)) {
                 txn.dirty = true;

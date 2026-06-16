@@ -4,20 +4,35 @@
 #include <iostream>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/epoll.h>
 #include "../common/utils.hpp"
 #include "../protocol/resp_parser.hpp"
 #include "../protocol/resp_builder.hpp"
 #include "../commands/handler.hpp"
 #include "../core/transaction.hpp"
 #include "../replication/master.hpp"
-#include <mutex>
-#include <shared_mutex>
 #include "../core/database.hpp"
+#include "event_loop.hpp"
 
 namespace Network
 {
     inline std::unordered_map<int, bool> g_authenticated;
-    inline std::shared_mutex g_auth_mutex;
+    inline std::unordered_map<int, std::string> client_buffers;
+
+    inline void cleanup_client(int client_fd) {
+        // Pub/Sub Cleanup
+        if (g_db.client_subscriptions.count(client_fd)) {
+            for (const auto& channel : g_db.client_subscriptions[client_fd]) {
+                g_db.channels[channel].erase(client_fd);
+            }
+            g_db.client_subscriptions.erase(client_fd);
+        }
+        g_authenticated.erase(client_fd);
+        client_buffers.erase(client_fd);
+        Replication::remove_replica(client_fd);
+        g_event_loop.remove_fd(client_fd);
+        std::cout << "Exiting Client: " << client_fd << std::endl;
+    }
 
     inline void execute(int client_fd, std::vector<std::string> &args)
     {
@@ -28,11 +43,9 @@ namespace Network
         // Authentication enforcement
         if (!g_config.requirepass.empty()) {
             bool auth = false;
-            {
-                std::shared_lock lock(g_auth_mutex);
-                auto it = g_authenticated.find(client_fd);
-                if (it != g_authenticated.end()) auth = it->second;
-            }
+            auto it = g_authenticated.find(client_fd);
+            if (it != g_authenticated.end()) auth = it->second;
+            
             if (!auth && cmd != "auth") {
                 send_response(client_fd, RESPBuilder::error("NOAUTH Authentication required."));
                 return;
@@ -41,7 +54,6 @@ namespace Network
 
         // Transaction handling
         {
-            std::lock_guard lock(g_transactions.txns_mutex);
             auto &txn = g_transactions.client_txns[client_fd];
             if (txn.multi_on && cmd != "exec" && cmd != "discard" && cmd != "watch" && cmd != "unwatch" && cmd != "multi")
             {
@@ -53,7 +65,6 @@ namespace Network
 
         // Pub/Sub context check
         {
-            std::shared_lock lock(g_db.pubsub_mutex);
             auto it = g_db.client_subscriptions.find(client_fd);
             if (it != g_db.client_subscriptions.end() && !it->second.empty()) {
                 // Client is in subscribed mode
@@ -92,50 +103,23 @@ namespace Network
         }
     }
 
-    inline void handle_client(int client_fd)
+    inline void handle_read(int client_fd)
     {
-        std::cout << "Client " << client_fd << " connected\n";
-
-        if (g_config.requirepass.empty()) {
-            std::unique_lock lock(g_auth_mutex);
-            g_authenticated[client_fd] = true;
-        }
-
         char temp[1024];
-
-        while (true)
-        {
-            ssize_t bytes = recv(client_fd, temp, sizeof(temp) - 1, 0);
-            if (bytes <= 0)
-                break;
-            temp[bytes] = '\0';
-
-            std::vector<std::string> args;
-            RESPParser::parse_args(temp, args);
-
-            if (Replication::try_handle_replica_ack(client_fd, args))
-                continue;
-            execute(client_fd, args);
+        ssize_t bytes = recv(client_fd, temp, sizeof(temp) - 1, 0);
+        if (bytes <= 0) {
+            cleanup_client(client_fd);
+            return;
         }
+        temp[bytes] = '\0';
 
-        // Pub/Sub Cleanup
-        {
-            std::unique_lock lock(g_db.pubsub_mutex);
-            if (g_db.client_subscriptions.count(client_fd)) {
-                for (const auto& channel : g_db.client_subscriptions[client_fd]) {
-                    g_db.channels[channel].erase(client_fd);
-                }
-                g_db.client_subscriptions.erase(client_fd);
-            }
-        }
-        {
-            std::unique_lock lock(g_auth_mutex);
-            g_authenticated.erase(client_fd);
-        }
+        // NOTE: Currently only handling single command per recv for simplicity and mirroring previous implementation
+        std::vector<std::string> args;
+        RESPParser::parse_args(temp, args);
 
-        Replication::remove_replica(client_fd);
-        std::cout << "Exiting Client: " << client_fd << std::endl;
-        close(client_fd);
+        if (Replication::try_handle_replica_ack(client_fd, args))
+            return;
+            
+        execute(client_fd, args);
     }
-
 }

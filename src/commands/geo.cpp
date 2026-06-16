@@ -3,7 +3,6 @@
 #include "../core/database.hpp"
 #include "../core/geohash.hpp"
 #include "../common/utils.hpp"
-#include <mutex>
 #include <cmath>
 #include <iomanip>
 #include <sstream>
@@ -16,7 +15,6 @@ std::string handle_geoadd(int client_fd, const std::vector<std::string> &args) {
     }
 
     std::string key = args[1];
-    std::unique_lock lock(g_db.zsets_mutex);
     auto &zs = g_db.zsets[key];
 
     int added = 0;
@@ -58,7 +56,6 @@ std::string handle_geopos(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 3) return RESPBuilder::error("ERR wrong number of arguments for 'geopos' command");
 
     std::string key = args[1];
-    std::shared_lock lock(g_db.zsets_mutex);
     
     if (!g_db.zsets.count(key)) {
         std::vector<std::string> results;
@@ -108,7 +105,6 @@ std::string handle_geodist(int client_fd, const std::vector<std::string> &args) 
         else if (unit != "m") return RESPBuilder::error("ERR unsupported unit provided. try m, km, ft, mi");
     }
 
-    std::shared_lock lock(g_db.zsets_mutex);
     if (!g_db.zsets.count(key) || !g_db.zsets[key].dict.count(m1) || !g_db.zsets[key].dict.count(m2)) {
         return RESPBuilder::null_bulk_string();
     }
@@ -143,7 +139,6 @@ std::string handle_georadius(int client_fd, const std::vector<std::string> &args
 
     double radius_m = radius * unit_multiplier;
 
-    std::shared_lock lock(g_db.zsets_mutex);
     if (!g_db.zsets.count(key)) return "*0\r\n";
 
     auto &zs = g_db.zsets[key];
@@ -190,7 +185,6 @@ std::string handle_geosearch(int client_fd, const std::vector<std::string> &args
 
     double radius_m = radius * unit_multiplier;
 
-    std::shared_lock lock(g_db.zsets_mutex);
     if (!g_db.zsets.count(key)) return "*0\r\n";
 
     auto &zs = g_db.zsets[key];
