@@ -61,13 +61,15 @@ std::string handle_geopos(int client_fd, const std::vector<std::string> &args) {
     std::shared_lock lock(g_db.zsets_mutex);
     
     if (!g_db.zsets.count(key)) {
-        std::vector<std::string> resp;
-        for (size_t i = 2; i < args.size(); ++i) resp.push_back(RESPBuilder::null_bulk_string());
-        return RESPBuilder::array(resp);
+        std::vector<std::string> results;
+        for (size_t i = 2; i < args.size(); ++i) {
+            results.push_back(RESPBuilder::null_array());
+        }
+        return RESPBuilder::array(results);
     }
 
     auto &zs = g_db.zsets[key];
-    std::string result = "*" + std::to_string(args.size() - 2) + "\r\n";
+    std::vector<std::string> results;
     
     for (size_t i = 2; i < args.size(); ++i) {
         std::string member = args[i];
@@ -79,12 +81,15 @@ std::string handle_geopos(int client_fd, const std::vector<std::string> &args) {
             ss_long << std::fixed << std::setprecision(6) << pt.longitude;
             ss_lat << std::fixed << std::setprecision(6) << pt.latitude;
             
-            result += "*2\r\n" + RESPBuilder::bulk_string(ss_long.str()) + RESPBuilder::bulk_string(ss_lat.str());
+            results.push_back(RESPBuilder::array({
+                RESPBuilder::bulk_string(ss_long.str()),
+                RESPBuilder::bulk_string(ss_lat.str())
+            }));
         } else {
-            result += "*-1\r\n"; // Null array for this member
+            results.push_back(RESPBuilder::null_array());
         }
     }
-    return result;
+    return RESPBuilder::array(results);
 }
 
 std::string handle_geodist(int client_fd, const std::vector<std::string> &args) {
@@ -158,11 +163,57 @@ std::string handle_georadius(int client_fd, const std::vector<std::string> &args
     return RESPBuilder::array(result);
 }
 
+std::string handle_geosearch(int client_fd, const std::vector<std::string> &args) {
+    if (args.size() < 8) return RESPBuilder::error("ERR wrong number of arguments for 'geosearch' command");
+
+    std::string key = args[1];
+    double lon = 0, lat = 0, radius = 0;
+    
+    // Simple parsing for FROMLONLAT and BYRADIUS (the only modes required for the challenge)
+    try {
+        if (to_lowercase(args[2]) != "fromlonlat") return RESPBuilder::error("ERR syntax error, expected FROMLONLAT");
+        lon = std::stod(args[3]);
+        lat = std::stod(args[4]);
+
+        if (to_lowercase(args[5]) != "byradius") return RESPBuilder::error("ERR syntax error, expected BYRADIUS");
+        radius = std::stod(args[6]);
+    } catch (...) {
+        return RESPBuilder::error("ERR value is not a valid float or syntax error");
+    }
+
+    double unit_multiplier = 1.0;
+    std::string unit = to_lowercase(args[7]);
+    if (unit == "km") unit_multiplier = 1000.0;
+    else if (unit == "mi") unit_multiplier = 1609.34;
+    else if (unit == "ft") unit_multiplier = 0.3048;
+    else if (unit != "m") return RESPBuilder::error("ERR unsupported unit");
+
+    double radius_m = radius * unit_multiplier;
+
+    std::shared_lock lock(g_db.zsets_mutex);
+    if (!g_db.zsets.count(key)) return "*0\r\n";
+
+    auto &zs = g_db.zsets[key];
+    std::vector<std::string> result;
+
+    auto* cur = zs.zsl->header->level[0].forward;
+    while (cur) {
+        Geo::GeoPoint p = Geo::decode(static_cast<uint64_t>(cur->score));
+        if (Geo::distance(lon, lat, p.longitude, p.latitude) <= radius_m) {
+            result.push_back(RESPBuilder::bulk_string(cur->member));
+        }
+        cur = cur->level[0].forward;
+    }
+
+    return RESPBuilder::array(result);
+}
+
 void registerGeo() {
     g_registry.registerHandler("geoadd", handle_geoadd);
     g_registry.registerHandler("geopos", handle_geopos);
     g_registry.registerHandler("geodist", handle_geodist);
     g_registry.registerHandler("georadius", handle_georadius);
+    g_registry.registerHandler("geosearch", handle_geosearch);
 }
 
 }

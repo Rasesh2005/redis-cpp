@@ -15,7 +15,7 @@ A high-performance, multi-threaded Redis implementation built in modern C++. Thi
     - **Lists**: `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LLEN`, `LRANGE`.
     - **Streams**: `XADD` (auto-ID generation), `XRANGE`, `XREAD`.
     - **Sorted Sets**: `ZADD`, `ZRANK`, `ZRANGE`, `ZCARD`, `ZSCORE`, `ZREM` (implemented with a high-performance **Skip List**).
-    - **Geospatial**: `GEOADD`, `GEOPOS`, `GEODIST`, `GEORADIUS` (powered by 52-bit **Geohashing**).
+    - **Geospatial**: `GEOADD`, `GEOPOS`, `GEODIST`, `GEORADIUS`, `GEOSEARCH` (powered by 52-bit **Geohashing**).
 - **🧵 Concurrency**: Multi-threaded client handling with fine-grained locking and thread-safe singleton storage.
 - **🔄 Replication**: Master-Replica synchronization with `PSYNC`, `FULLRESYNC`, propagation and offset tracking.
 - **🛒 Transactions**: Command queuing with `MULTI`, `EXEC`, and `DISCARD` support.

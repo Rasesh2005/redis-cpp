@@ -41,6 +41,11 @@ public:
         return "$-1\r\n";
     }
 
+    static std::string null_array()
+    {
+        return "*-1\r\n";
+    }
+
     static std::string array(const std::vector<std::string> &elements)
     {
         std::string result;

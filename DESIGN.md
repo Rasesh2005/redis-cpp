@@ -53,6 +53,7 @@ Instead of a single "Big Lock" for the entire database, we use **dedicated share
 *   **Strategy**: Interleaving bits of latitude and longitude ranges.
 *   **Storage**: GEO commands are a wrapper around ZSET. The 52-bit hash is stored as the **Score**, and the location name as the **Member**.
 *   **Calculations**: Implemented the **Haversine formula** to calculate great-circle distances between points on a sphere.
+*   **GEOSEARCH**: Supports the modern `GEOSEARCH` command with `FROMLONLAT` and `BYRADIUS` syntax, allowing precise circular searches.
 *   **Reasoning**: This allows us to reuse the logarithmic performance of the Skip List for range-based spatial queries.
 
 ### **Lists: Deque vs. Linked List**
