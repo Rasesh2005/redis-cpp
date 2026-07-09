@@ -18,6 +18,7 @@ namespace Network
 {
     inline std::unordered_map<int, bool> g_authenticated;
     inline std::shared_mutex g_auth_mutex;
+    inline std::shared_mutex global_exec_mutex;
 
     inline void execute(int client_fd, std::vector<std::string> &args)
     {
@@ -78,7 +79,15 @@ namespace Network
                 return;
             }
 
-            std::string response = it->second(client_fd, args);
+            std::string response;
+            if (cmd == "exec") {
+                std::unique_lock<std::shared_mutex> exec_lock(global_exec_mutex);
+                response = it->second(client_fd, args);
+            } else {
+                std::shared_lock<std::shared_mutex> exec_lock(global_exec_mutex);
+                response = it->second(client_fd, args);
+            }
+
             if (!response.empty())
                 send_response(client_fd, response);
             if (Commands::g_registry.write_commands.count(cmd))

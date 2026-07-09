@@ -169,6 +169,14 @@ std::string handle_blpop(int client_fd, const std::vector<std::string> &args) {
         ? Clock::now() + std::chrono::milliseconds(int(timeout_secs * 1000))
         : Clock::time_point::max();
 
+    bool is_in_txn = false;
+    {
+        std::lock_guard txn_lock(g_transactions.txns_mutex);
+        if (g_transactions.client_txns.count(client_fd) && g_transactions.client_txns[client_fd].multi_on) {
+            is_in_txn = true;
+        }
+    }
+
     // Bug 2 + Bug 3 fix: acquire BOTH locks (same order as RPUSH: lists -> blocks)
     // so the fast-path check and the block registration are atomic w.r.t. RPUSH.
     {
@@ -186,6 +194,12 @@ std::string handle_blpop(int client_fd, const std::vector<std::string> &args) {
                 response += RESPBuilder::bulk_string(val);
                 return response;
             }
+        }
+
+        // The "Deadly Gotcha" fix: if we are in a MULTI/EXEC transaction,
+        // do not block! Return nil immediately if the list is empty.
+        if (is_in_txn) {
+            return "*-1\r\n";
         }
 
         // Bug 4 fix: register as blocked on ALL specified keys
