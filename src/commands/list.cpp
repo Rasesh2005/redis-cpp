@@ -151,27 +151,55 @@ std::string handle_rpop(int client_fd, const std::vector<std::string> &args) {
 
 std::string handle_blpop(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 3) return RESPBuilder::error("ERR wrong number of arguments for 'blpop' command");
-    std::string key = args[1];
-    Clock::time_point exp;
 
+    // Bug 1 fix: timeout is the LAST argument; keys are args[1..n-2]
+    float timeout_secs = std::stof(args.back());
+    std::vector<std::string> keys(args.begin() + 1, args.end() - 1);
+
+    Clock::time_point exp = (timeout_secs != 0)
+        ? Clock::now() + std::chrono::milliseconds(int(timeout_secs * 1000))
+        : Clock::time_point::max();
+
+    // Bug 2 + Bug 3 fix: acquire BOTH locks (same order as RPUSH: lists -> blocks)
+    // so the fast-path check and the block registration are atomic w.r.t. RPUSH.
     {
-        std::unique_lock<std::mutex> lock(g_db.blocks_mutex);
-        if (std::stof(args[2]) != 0) {
-            exp = Clock::now() + std::chrono::milliseconds(int(std::stof(args[2]) * 1000));
-        } else {
-            exp = std::chrono::system_clock::time_point::max();
+        std::unique_lock<std::shared_mutex> lk_lists(g_db.lists_mutex);
+        std::unique_lock<std::mutex>        lk_blocks(g_db.blocks_mutex);
+
+        // Fast-path: if any key already has elements, pop and return immediately
+        for (const auto& key : keys) {
+            auto it = g_db.lists.find(key);
+            if (it != g_db.lists.end() && !it->second.empty()) {
+                std::string val = it->second.front();
+                it->second.pop_front();
+                g_transactions.mark_dirty(key);
+                std::string response = "*2\r\n$" + std::to_string(key.size()) + "\r\n" + key + "\r\n";
+                response += RESPBuilder::bulk_string(val);
+                return response;
+            }
         }
-        g_db.blocks[key].push({exp, client_fd});
+
+        // Bug 4 fix: register as blocked on ALL specified keys
+        for (const auto& key : keys) {
+            g_db.blocks[key].push({exp, client_fd});
+        }
         g_db.blocked_clients.insert({exp, client_fd});
 
-        g_db.blocks_cv.wait_until(lock, exp, [&] { return !g_db.blocked_clients.contains({exp, client_fd}); });
+        // Release lists_mutex now — RPUSH can push again.
+        // Keep lk_blocks held: wait_until releases it atomically while sleeping
+        // and re-acquires it on wake, matching RPUSH's notify_all().
+        lk_lists.unlock();
+
+        g_db.blocks_cv.wait_until(lk_blocks, exp,
+            [&] { return !g_db.blocked_clients.contains({exp, client_fd}); });
 
         if (g_db.blocked_clients.contains({exp, client_fd})) {
+            // Timed out — clean up
             g_db.blocked_clients.erase({exp, client_fd});
             return "*-1\r\n";
         }
     }
-    return ""; // Response already sent
+    return ""; // Response already sent by RPUSH/LPUSH
 }
 
 void registerList() {
