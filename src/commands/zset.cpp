@@ -42,10 +42,6 @@ std::string handle_zadd(int client_fd, const std::vector<std::string> &args) {
         }
     }
 
-    if (added > 0 || args.size() > 4) { // Only mark dirty if something might have changed
-        g_transactions.mark_dirty(key);
-    }
-    // Alternatively, just mark dirty always
     g_transactions.mark_dirty(key);
 
     return RESPBuilder::integer(added);
