@@ -56,6 +56,9 @@ std::string handle_unsubscribe(int client_fd, const std::vector<std::string> &ar
     auto &client_subs = g_db.client_subscriptions[client_fd];
 
     if (args.size() == 1) {
+        if (client_subs.empty()) {
+            return "*3\r\n" + RESPBuilder::bulk_string("unsubscribe") + RESPBuilder::null_bulk_string() + RESPBuilder::integer(0);
+        }
         // Unsubscribe from all
         std::set<std::string> subs_to_remove = client_subs;
         for (const auto& channel : subs_to_remove) {

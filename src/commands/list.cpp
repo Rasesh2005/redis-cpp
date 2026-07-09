@@ -121,6 +121,34 @@ std::string handle_lpop(int client_fd, const std::vector<std::string> &args) {
     }
 }
 
+std::string handle_rpop(int client_fd, const std::vector<std::string> &args) {
+    if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'rpop' command");
+    std::string key = args[1];
+    std::lock_guard lock(g_db.lists_mutex);
+    std::deque<std::string> &q = g_db.lists[key];
+
+    if (q.empty()) return RESPBuilder::null_bulk_string();
+
+    g_transactions.mark_dirty(key);
+
+    if (args.size() == 2) {
+        std::string result = RESPBuilder::bulk_string(q.back());
+        q.pop_back();
+        return result;
+    } else {
+        int count = std::stoi(args[2]);
+        if (count > (int)q.size()) count = q.size();
+        std::vector<std::string> ans;
+        for (int i = 0; i < count; i++) {
+            ans.push_back(q.back());
+            q.pop_back();
+        }
+        std::string response = "*" + std::to_string(ans.size()) + "\r\n";
+        for (const auto& item : ans) response += RESPBuilder::bulk_string(item);
+        return response;
+    }
+}
+
 std::string handle_blpop(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 3) return RESPBuilder::error("ERR wrong number of arguments for 'blpop' command");
     std::string key = args[1];
@@ -152,6 +180,7 @@ void registerList() {
     g_registry.registerHandler("lrange", handle_lrange);
     g_registry.registerHandler("llen", handle_llen);
     g_registry.registerHandler("lpop", handle_lpop, true);
+    g_registry.registerHandler("rpop", handle_rpop, true);
     g_registry.registerHandler("blpop", handle_blpop);
 }
 

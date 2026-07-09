@@ -57,8 +57,8 @@ namespace Network
             auto it = g_db.client_subscriptions.find(client_fd);
             if (it != g_db.client_subscriptions.end() && !it->second.empty()) {
                 // Client is in subscribed mode
-                if (cmd != "subscribe" && cmd != "unsubscribe" && cmd != "psubscribe" && cmd != "punsubscribe" && cmd != "ping" && cmd != "quit") {
-                    send_response(client_fd, RESPBuilder::error("ERR Can't execute '" + cmd + "': only (P)SUBSCRIBE / (P)UNSUBSCRIBE / PING / QUIT are allowed in this context"));
+                if (cmd != "subscribe" && cmd != "unsubscribe" && cmd != "psubscribe" && cmd != "punsubscribe" && cmd != "ping") {
+                    send_response(client_fd, RESPBuilder::error("ERR Can't execute '" + cmd + "': only (P)SUBSCRIBE / (P)UNSUBSCRIBE / PING are allowed in this context"));
                     return;
                 }
                 if (cmd == "ping") {
