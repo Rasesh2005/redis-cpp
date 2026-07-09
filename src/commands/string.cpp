@@ -28,21 +28,21 @@ std::string handle_set(int client_fd, const std::vector<std::string> &args) {
 
 std::string handle_get(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'get' command");
-    
-    {
-        std::shared_lock lock(g_db.variables_mutex);
-        auto it = g_db.variables.find(args[1]);
-        if (it == g_db.variables.end()) return RESPBuilder::null_bulk_string();
-        if (Clock::now() < it->second.first) return RESPBuilder::bulk_string(it->second.second);
-    }
-    
+
+    // Single exclusive lock: eliminates TOCTOU between expiry check and delete.
+    // Previous two-lock pattern (shared → exclusive) allowed another thread to SET
+    // a fresh value between the two acquisitions, which we would then wrongly delete.
     std::lock_guard lock(g_db.variables_mutex);
-    if (g_db.variables.find(args[1]) != g_db.variables.end() && Clock::now() >= g_db.variables[args[1]].first) {
-        g_db.variables.erase(args[1]);
-        g_transactions.mark_dirty(args[1]);
-    }
+    auto it = g_db.variables.find(args[1]);
+    if (it == g_db.variables.end()) return RESPBuilder::null_bulk_string();
+    if (Clock::now() < it->second.first) return RESPBuilder::bulk_string(it->second.second);
+
+    // Key is expired — delete and return nil atomically
+    g_db.variables.erase(it);
+    g_transactions.mark_dirty(args[1]);
     return RESPBuilder::null_bulk_string();
 }
+
 
 std::string handle_incr(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'incr' command");

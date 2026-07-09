@@ -69,14 +69,20 @@ std::string handle_lrange(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 4) return RESPBuilder::error("ERR wrong number of arguments for 'lrange' command");
     std::string key = args[1];
     std::shared_lock lock(g_db.lists_mutex);
-    std::deque<std::string> &q = g_db.lists[key];
-    int len = q.size();
+
+    // Use find() not operator[] — operator[] inserts under shared_lock (data race)
+    auto it = g_db.lists.find(key);
+    if (it == g_db.lists.end()) return "*0\r\n";
+    const std::deque<std::string> &q = it->second;
+
+    int len = (int)q.size();
     int start = std::stoi(args[2]);
     int end = std::stoi(args[3]);
 
     if (start < 0) start = std::max(0, len + start);
     if (end < 0) end = len + end;
-    if (end >= (int)q.size()) end = (int)q.size() - 1;
+    if (end >= len) end = len - 1;
+    if (start > end) return "*0\r\n";
 
     std::vector<std::string> ans;
     for (int i = start; i <= end; i++) ans.push_back(q.at(i));
@@ -90,7 +96,10 @@ std::string handle_llen(int client_fd, const std::vector<std::string> &args) {
     if (args.size() < 2) return RESPBuilder::error("ERR wrong number of arguments for 'llen' command");
     std::string key = args[1];
     std::shared_lock lock(g_db.lists_mutex);
-    return RESPBuilder::integer(g_db.lists[key].size());
+    // Use find() not operator[] — operator[] inserts under shared_lock (data race)
+    auto it = g_db.lists.find(key);
+    if (it == g_db.lists.end()) return RESPBuilder::integer(0);
+    return RESPBuilder::integer(it->second.size());
 }
 
 std::string handle_lpop(int client_fd, const std::vector<std::string> &args) {
